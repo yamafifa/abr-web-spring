@@ -11,11 +11,12 @@ import dev.abr.web.usecase.UpdateRsdtStatus;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
 /**
  * 画面からの操作を受け取る
@@ -141,22 +143,47 @@ public class RsdtController {
     return "rsdt/edit";
   }
 
-  /** 一覧の URL（日本語などはエンコードする） */
+  /** 一覧の URL */
   static String indexUrl(Map<String, String> params) {
-    var q = new LinkedMultiValueMap<String, String>();
-    params.forEach(q::add);
-    return UriComponentsBuilder.fromPath("/").queryParams(q).encode().build().toUriString();
+    return url("/", params);
   }
 
-  /** 戻り先は、このサイトの中のパスだけを許す（外のサイトへ飛ばされないように） */
+  /**
+   * パスとクエリから URL を作る
+   *
+   * <p>値は {名前} のところに後から入れる。queryParam に値を直接渡すと、「+」はそのまま残り（読むときに空白になる）、「{x}」は変数の名前として扱われる
+   */
+  static String url(String path, Map<String, String> params) {
+    var builder = UriComponentsBuilder.fromPath(path);
+    params.keySet().forEach(name -> builder.queryParam(name, "{" + name + "}"));
+    return builder.encode().buildAndExpand(params).toUriString();
+  }
+
+  private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
+
+  /** 戻り先に使わないパス（? か # の前まで）：/ で始まらない、// で始まる、\ がある、「.」か「..」だけの区切りがある */
+  private static final Pattern BAD_PATH =
+      Pattern.compile("\\A(?!/)|\\A//|\\\\|/(?:\\.|%2e){1,2}(?:/|\\z)", Pattern.CASE_INSENSITIVE);
+
+  /** URL にそのまま書けない文字（Tomcat は、これがある URL を 400 で断る） */
+  private static final Pattern NOT_URL_CHAR = Pattern.compile("[^!-~]|[\"<>\\[\\]\\\\^`{|}]");
+
+  /**
+   * 戻り先は、このサイトの中のパスだけを許す（外のサイトへ飛ばされないように）
+   *
+   * <p>ブラウザは「\」を「/」と読み、タブと改行を読み飛ばし、「/./」「/x/../」を縮める。「/.//evil.example」は //evil.example になるので、//
+   * で始まるかを見るだけでは足りない。
+   *
+   * <p>「{x}」は、そのまま redirect に渡すと変数の名前として扱われて 500 になるので、エンコードしておく
+   */
   static String safeBack(String back) {
-    return back != null
-            && back.startsWith("/")
-            && !back.startsWith("//")
-            && !back.contains("\\")
-            && !back.contains("\r")
-            && !back.contains("\n")
-        ? back
-        : "/";
+    if (back == null
+        || CONTROL.matcher(back).find()
+        || BAD_PATH.matcher(back.split("[?#]", 2)[0]).find()) {
+      return "/";
+    }
+    return NOT_URL_CHAR
+        .matcher(back)
+        .replaceAll(m -> UriUtils.encode(m.group(), StandardCharsets.UTF_8));
   }
 }

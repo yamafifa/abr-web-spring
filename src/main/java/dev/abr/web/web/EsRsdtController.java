@@ -7,9 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Elasticsearch で検索する一覧（DB の一覧とは別の画面。ページは search_after で送る）
@@ -42,8 +40,6 @@ public class EsRsdtController {
   }
 
   static String esUrl(Map<String, String> params) {
-    var q = new LinkedMultiValueMap<String, String>();
-    params.forEach(q::add);
-    return UriComponentsBuilder.fromPath("/es").queryParams(q).encode().build().toUriString();
+    return RsdtController.url("/es", params);
   }
 }
