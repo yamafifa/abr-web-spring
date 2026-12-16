@@ -10,6 +10,11 @@ public class EsException extends RuntimeException {
     this.notFound = notFound;
   }
 
+  /** 応答は来たが、途中で止まった・JSON でない・形が違うとき */
+  public static EsException unreadable(String reason) {
+    return new EsException("Elasticsearch の応答を読めませんでした: " + reason, false);
+  }
+
   public boolean notFound() {
     return notFound;
   }
