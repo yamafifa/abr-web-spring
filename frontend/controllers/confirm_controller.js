@@ -36,6 +36,11 @@ export default class extends Controller {
     if (event.target === this.dialogTarget) this.cancel()
   }
 
+  // Enter を押し続けたとき、開いたばかりのモーダルのボタンを押したり、閉じたモーダルをまた開いたりしないようにする
+  ignoreRepeat(event) {
+    if (event.key === "Enter" && event.repeat) event.preventDefault()
+  }
+
   renderDiff() {
     const changes = this.fieldTargets
       // Thymeleaf は、値が空文字の data-original を出さないので、無いときは空文字として扱う
