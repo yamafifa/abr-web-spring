@@ -52,7 +52,7 @@ description: abr-web-spring（住居表示-住居マスターを検索・一覧�
 ## テストと確認
 
 ```bash
-./mvnw test             # 86 件、約 30 秒（コンパイルを含む）
+./mvnw test             # 170 件、約 30 秒（コンパイルを含む）
 ./mvnw spotless:check   # 指摘 0 件を保つ。直すときは ./mvnw spotless:apply
 npm run build           # JS・CSS のビルドが通るか
 ```
@@ -106,6 +106,11 @@ P=$(ss -ltnp | grep ':3000 ' | grep -o 'pid=[0-9]*' | cut -d= -f2); [ -n "$P" ] 
 | `th:href="${@bean.method(...)}"` がエラー | Thymeleaf 3.1 の制限。URL はコントローラーで作って渡す（`PagerView`） |
 | JS を直したのに動きが変わらない | ビルドのファイル名にハッシュが無いので、ブラウザのキャッシュ。強制再読み込み。起動中なら `target/classes/static/build/` にも写す |
 | `@InitBinder` の空白取りが効かないように見えた | 本当の原因は、テストで同じ項目を 2 回送っていたこと（上の MockMvc の注意）。今は `@InitBinder`（名前の指定なし）で、このコントローラーの全部のフォームに効く |
+| 戻り先に `{x}` があると、更新・削除のあとに 500 | `"redirect:"` に渡した URL の `{x}` は変数の名前として扱われる。`safeBack` でエンコードしてから渡す |
+| リンクの「+」が、次の画面で空白になる | `UriComponentsBuilder` の `queryParam` に値を直接渡すと「+」がそのまま残る。URL は `RsdtController.url` で作る（値を `buildAndExpand` で後から入れる） |
+| Elasticsearch が応答の途中で止まると、ずっと待つ | `HttpRequest` の `timeout` はヘッダーが届くまでしか見ない。`EsClient` では `sendAsync` の結果を待つ時間で切る |
+| Elasticsearch の応答の形は正しいのに 500 | 件数は 1 以上なのに行が空のことがある（「次へ」のキーより後ろに行が無いときは、正常でも起きる）。空のリストに `getLast()` を呼ばない。応答のテストには、形が壊れたものだけでなく、件数と行が食い違うものも入れる（`SearchRsdtEsBrokenResponseTest`） |
+| エラーの文が、本当の原因と違う | 例外をまとめて「接続できません」にしていて、応答が途中で切れたときも同じ文が出ていた。テストでは「Elasticsearch」を含むかだけでなく、原因（接続できない・途中で切れた・時間切れ）ごとに文が合うかを見る |
 | Spotless が「整形できない」で止まる | google-java-format 1.37.0 は Java 25 で動かなかった（原因は調べていない）。2.0.0 を使う |
 
 ## データの性質

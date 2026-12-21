@@ -132,7 +132,16 @@ class RsdtControllerTest {
 
   @Test
   void 編集画面は外のサイトへの戻り先を使わない() throws Exception {
-    for (String back : new String[] {"//evil.example", "/\\evil.example", "https://evil.example"}) {
+    for (String back :
+        new String[] {
+          "//evil.example",
+          "/\\evil.example",
+          "https://evil.example",
+          "/.//evil.example",
+          "/%2e//evil.example",
+          "/x/..//evil.example",
+          "/\t/evil.example"
+        }) {
       var res =
           mvc.perform(get("/rsdt/" + EXISTING_ID + "/edit").queryParam("back", back))
               .andReturn()
@@ -150,6 +159,21 @@ class RsdtControllerTest {
     assertThat(res.getContentAsString()).contains("この住居は見つかりません");
 
     mvc.perform(get("/rsdt/bad/edit")).andExpect(status().isNotFound());
+  }
+
+  /** モーダルは Enter を押しただけで進むので、取り消せない削除は「キャンセル」を選んでおく */
+  @Test
+  void 確認モーダルで最初に選ばれるボタンは削除ならキャンセルで更新なら更新する() throws Exception {
+    var html = html(get("/rsdt/" + EXISTING_ID + "/edit"));
+
+    var focused =
+        Pattern.compile("<button[^>]*\\sautofocus[^>]*>([^<]*)</button>")
+            .matcher(html)
+            .results()
+            .map(m -> m.group(1))
+            .toList();
+    // 編集画面には、更新と削除のモーダルが 1 つずつある（この順）
+    assertThat(focused).containsExactly("更新する", "キャンセル");
   }
 
   // ---- 更新
@@ -256,6 +280,18 @@ class RsdtControllerTest {
                 .queryParam("back", "//evil.example")
                 .header("Origin", SAME_ORIGIN))
         .andExpect(redirectedUrl("/"));
+  }
+
+  @Test
+  void 戻り先に波かっこがあっても500にしない() throws Exception {
+    mvc.perform(
+            delete("/rsdt/" + MISSING_ID)
+                .queryParam("back", "/?city={x}")
+                .header("Origin", SAME_ORIGIN))
+        .andExpect(redirectedUrl("/?city=%7Bx%7D"))
+        .andExpect(flash().attribute("notice", "削除しました"));
+    mvc.perform(patchForm(MISSING_ID, "/?city={x}", null, Map.of("city", "千代田区")))
+        .andExpect(redirectedUrl("/?city=%7Bx%7D"));
   }
 
   @Test

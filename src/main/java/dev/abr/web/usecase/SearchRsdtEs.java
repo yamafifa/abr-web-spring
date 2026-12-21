@@ -5,6 +5,7 @@ import dev.abr.web.es.EsException;
 import dev.abr.web.rsdt.Rsdt;
 import dev.abr.web.search.RsdtFold;
 import dev.abr.web.search.RsdtSearchCriteria;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -46,6 +47,10 @@ public class SearchRsdtEs {
     EXACTS.put(RsdtSearchCriteria::rsdtNum, "rsdt_num");
   }
 
+  /** どの行にも必ずある値（並びのキーと、編集の URL に使う列） */
+  private static final List<String> REQUIRED =
+      List.of("key", "lg_code", "machiaza_id", "blk_id", "rsdt_id");
+
   private final EsClient client;
 
   public SearchRsdtEs(EsClient client) {
@@ -67,6 +72,11 @@ public class SearchRsdtEs {
       if (before != null && page.hits().size() < perPage) {
         page = fetch(filters, perPage, null, null, false);
       }
+      // 「次へ」のキーより後ろに行が無かったら（索引を作り直して行が減ったときなど）、最後の 1 ページを出す
+      if (after != null && page.hits().isEmpty() && page.total() > 0) {
+        page = fetch(filters, perPage, null, null, true);
+      }
+      check(!page.hits().isEmpty() || page.total() == 0, "件数があるのに行が無い");
       var hits = page.hits();
       String firstKey = hits.isEmpty() ? null : key(hits.getFirst());
       // このページより前に何件あるか（何件目からかを出すため）
@@ -134,26 +144,45 @@ public class SearchRsdtEs {
     if (cursor != null) {
       body.put("search_after", List.of(cursor));
     }
-    JsonNode res = client.post("/" + ALIAS + "/_search", body);
+    JsonNode res = client.post("/" + ALIAS + "/_search", body).path("hits");
+    JsonNode total = res.path("total").path("value");
+    check(total.isIntegralNumber() && res.path("hits").isArray(), "検索の結果");
     List<JsonNode> hits = new ArrayList<>();
-    res.path("hits").path("hits").forEach(hits::add);
+    for (JsonNode hit : res.path("hits")) {
+      check(hit.path("_index").isString(), "_index");
+      for (String col : REQUIRED) {
+        check(hit.path("_source").path(col).isString(), col);
+      }
+      hits.add(hit);
+    }
     String index = hits.isEmpty() ? null : hits.getFirst().path("_index").asString();
     if (desc) {
       hits = hits.reversed();
     }
-    return new Page(hits, res.path("hits").path("total").path("value").asLong(), index);
+    return new Page(hits, total.asLong(), index);
   }
 
   private long count(List<Object> filters) {
-    return client
-        .post("/" + ALIAS + "/_count", Map.of("query", Map.of("bool", Map.of("filter", filters))))
-        .path("count")
-        .asLong();
+    JsonNode count =
+        client
+            .post(
+                "/" + ALIAS + "/_count", Map.of("query", Map.of("bool", Map.of("filter", filters))))
+            .path("count");
+    check(count.isIntegralNumber(), "件数");
+    return count.asLong();
   }
 
   private String aliasTarget() {
-    var names = client.get("/_alias/" + ALIAS).propertyNames().iterator();
-    return names.hasNext() ? names.next() : null;
+    JsonNode aliases = client.get("/_alias/" + ALIAS);
+    check(aliases.isObject() && !aliases.isEmpty(), "インデックスの名前");
+    return aliases.propertyNames().iterator().next();
+  }
+
+  /** 応答の形が違ったら、「0 件」などに見せずにエラーにする */
+  private static void check(boolean ok, String what) {
+    if (!ok) {
+      throw EsException.unreadable("形が違います（" + what + "）");
+    }
   }
 
   private static String key(JsonNode hit) {
@@ -167,6 +196,10 @@ public class SearchRsdtEs {
         .properties()
         .forEach(
             e -> columns.put(e.getKey(), e.getValue().isString() ? e.getValue().asString() : null));
-    return Rsdt.fromColumns(columns);
+    try {
+      return Rsdt.fromColumns(columns);
+    } catch (DateTimeParseException e) {
+      throw EsException.unreadable("形が違います（日付 " + e.getParsedString() + "）");
+    }
   }
 }

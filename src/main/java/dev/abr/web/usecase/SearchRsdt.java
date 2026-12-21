@@ -1,7 +1,9 @@
 package dev.abr.web.usecase;
 
+import dev.abr.web.rsdt.Rsdt;
 import dev.abr.web.rsdt.RsdtMapper;
 import dev.abr.web.search.RsdtSearchCriteria;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,7 +26,8 @@ public class SearchRsdt {
     int totalPages = (int) Math.max((total + perPage - 1) / perPage, 1);
     // 最後のページより後ろを指定されたら、最後のページを出す
     int current = Math.min(Math.max(page, 1), totalPages);
-    var rows = rsdts.search(criteria, (current - 1) * perPage, perPage);
+    List<Rsdt> rows =
+        total == 0 ? List.of() : rsdts.search(criteria, (current - 1) * perPage, perPage);
     return new SearchRsdtResult(rows, total, current, totalPages);
   }
 }
